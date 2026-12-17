@@ -1,0 +1,76 @@
+name: Build VoidLink IPA
+
+on:
+  push:
+    branches: [ Integration ]
+  workflow_dispatch:
+
+jobs:
+  build:
+    runs-on: macos-15
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+        with:
+          ref: Integration
+          submodules: recursive
+          fetch-depth: 1
+
+      - name: Select Xcode 26 and show toolchain
+        run: |
+          XCODE_APP=$(ls -d /Applications/Xcode_26.*.app /Applications/Xcode_26.app 2>/dev/null | sort -V | tail -1)
+          echo "Using $XCODE_APP"
+          sudo xcode-select -s "$XCODE_APP/Contents/Developer"
+          xcodebuild -version
+          xcrun --sdk iphoneos --show-sdk-version
+
+      - name: Generate shared scheme
+        run: |
+          mkdir -p VoidLink.xcodeproj/xcshareddata/xcschemes
+          cat > VoidLink.xcodeproj/xcshareddata/xcschemes/VoidLink.xcscheme <<'EOF'
+          <?xml version="1.0" encoding="UTF-8"?>
+          <Scheme LastUpgradeVersion="1600" version="1.7">
+             <BuildAction parallelizeBuildables="YES" buildImplicitDependencies="YES" buildArchitectures="Automatic">
+                <BuildActionEntries>
+                   <BuildActionEntry buildForTesting="YES" buildForRunning="YES" buildForProfiling="YES" buildForArchiving="YES" buildForAnalyzing="YES">
+                      <BuildableReference BuildableIdentifier="primary" BlueprintIdentifier="FB290CED19B2C406004C83CF" BuildableName="VoidLink.app" BlueprintName="VoidLink" ReferencedContainer="container:VoidLink.xcodeproj"/>
+                   </BuildActionEntry>
+                </BuildActionEntries>
+             </BuildAction>
+             <TestAction buildConfiguration="Debug" selectedDebuggerIdentifier="Xcode.DebuggerFoundation.Debugger.LLDB" selectedLauncherIdentifier="Xcode.DebuggerFoundation.Launcher.LLDB" shouldUseLaunchSchemeArgsEnv="YES"/>
+             <LaunchAction buildConfiguration="Debug" selectedDebuggerIdentifier="Xcode.DebuggerFoundation.Debugger.LLDB" selectedLauncherIdentifier="Xcode.DebuggerFoundation.Launcher.LLDB" launchStyle="0" useCustomWorkingDirectory="NO" ignoresPersistentStateOnLaunch="NO" debugDocumentVersioning="YES" debugServiceExtension="internal" allowLocationSimulation="YES">
+                <BuildableProductRunnable runnableDebuggingMode="0">
+                   <BuildableReference BuildableIdentifier="primary" BlueprintIdentifier="FB290CED19B2C406004C83CF" BuildableName="VoidLink.app" BlueprintName="VoidLink" ReferencedContainer="container:VoidLink.xcodeproj"/>
+                </BuildableProductRunnable>
+             </LaunchAction>
+             <ProfileAction buildConfiguration="Release" shouldUseLaunchSchemeArgsEnv="YES" savedToolIdentifier="" useCustomWorkingDirectory="NO" debugDocumentVersioning="YES">
+                <BuildableProductRunnable runnableDebuggingMode="0">
+                   <BuildableReference BuildableIdentifier="primary" BlueprintIdentifier="FB290CED19B2C406004C83CF" BuildableName="VoidLink.app" BlueprintName="VoidLink" ReferencedContainer="container:VoidLink.xcodeproj"/>
+                </BuildableProductRunnable>
+             </ProfileAction>
+             <AnalyzeAction buildConfiguration="Debug"/>
+             <ArchiveAction buildConfiguration="Release" revealArchiveInOrganizer="YES"/>
+          </Scheme>
+          EOF
+
+      - name: Build archive
+        run: |
+          xcodebuild -verbose -project VoidLink.xcodeproj -scheme VoidLink -sdk iphoneos -configuration Release archive -archivePath "$PWD/build/VoidLink.xcarchive" CODE_SIGN_IDENTITY="" CODE_SIGNING_REQUIRED=NO CODE_SIGN_ENTITLEMENTS="" CODE_SIGNING_ALLOWED=NO
+
+      - name: Package unsigned IPA
+        run: |
+          ROOT="$GITHUB_WORKSPACE"
+          ls -la "$ROOT/build/VoidLink.xcarchive/Products/Applications"
+          mkdir -p "$ROOT/build/IPA/Payload"
+          cp -R "$ROOT/build/VoidLink.xcarchive/Products/Applications/VoidLink.app" "$ROOT/build/IPA/Payload/"
+          cd "$ROOT/build/IPA"
+          zip -r -q "$ROOT/build/VoidLink-unsigned.ipa" Payload
+          ls -lh "$ROOT/build/VoidLink-unsigned.ipa"
+          unzip -l "$ROOT/build/VoidLink-unsigned.ipa" | head -20
+
+      - name: Upload IPA
+        uses: actions/upload-artifact@v4
+        with:
+          name: VoidLink-unsigned-ipa
+          path: build/VoidLink-unsigned.ipa
+          if-no-files-found: error
